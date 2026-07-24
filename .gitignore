@@ -1,31 +1,77 @@
-# Azure / Bicep build artifacts
-bicep/**/*.json
-!bicep/parameters.*.json
+# --- SECURITY & SECRETS (CRITICAL) ---
+# Never commit keys, certs, or env files
+*.pem
+*.key
+*.pfx
+*.p12
+azure-credentials.json
+service-principal.json
+*.env
+.env.local
+.env.*.local
+secrets.json
+*.ssh/id_rsa
+*.ssh/id_ed25519
 
-# Python
+# --- BICEP BUILD ARTIFACTS ---
+# Ignore compiled JSON, keep parameter files
+bicep/**/*.json
+!bicep/parameters.*.json   
+
+# --- PYTHON ---
+# Bytecode & cache
 __pycache__/
 *.py[cod]
-*.egg-info/
-.venv/
+*$py.class
+.Python
+# Virtual environments
 venv/
-dist/
+env/
+.venv/
+ENV/
+# Distribution
 build/
-.env
+dist/
+*.egg-info/
+*.egg
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
 
-# Audit reports (contain subscription info)
+# --- AZURE & AI ---
+# Local Azure CLI profiles (contains tenant/subscription info)
+.azure/
+*.azureprofile
+# AI Model artifacts (often large/binary)
+*.onnx
+*.pb
+*.h5
+*.pth
+*.pt
+*.bin
+*.model
+
+# ---Audit reports --- (contain subscription info)
 audit-report*.json
 report*.json
 
+# --- IDE & OS ---
+# VS Code
+.vscode/
+*.code-workspace
+# JetBrains
+.idea/
+*.iml
 # OS
 .DS_Store
 Thumbs.db
-
-# IDE
-.vscode/
-.idea/
 *.swp
+*.swo
+*~
 
-# Secrets — never commit these
-*.pem
-*.key
-azure-credentials.json
+# --- LOGS & TEMP ---
+*.log
+*.tmp
+*.temp   
