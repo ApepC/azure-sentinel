@@ -2,7 +2,7 @@
 """
 azure_audit.py — Azure Resource Compliance Auditor
 ====================================================
-AZ-104 Portfolio Project | Fred Mann
+AZ-104 Portfolio Project | C Solo
 
 Connects to your Azure subscription and audits:
   - NSG rules for dangerous open ports (22, 3389, 1433 from Internet)
