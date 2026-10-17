@@ -96,7 +96,7 @@ az account set --subscription "<YOUR_SUBSCRIPTION_ID>"
 
 ```bash
 # 1. Clone
-git clone https://github.com/YOUR_USERNAME/azure-sentinel.git
+git clone https://github.com/ApepC/azure-sentinel.git
 cd azure-sentinel
 
 # 2. Create resource group
