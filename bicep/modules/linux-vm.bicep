@@ -1,8 +1,9 @@
 // ── Linux VM Module ──────────────────────────────────────────
 // Deploys a hardened Ubuntu 22.04 LTS VM with:
-// - MMA/OMS agent for Log Analytics
+// - SSH key sign-in only (password sign-in disabled)
+// - Azure Monitor Agent sending syslog and performance data to Log Analytics
 // - No public IP (management via Bastion)
-// - Premium SSD OS disk with encryption
+// - Trusted Launch (Secure Boot + vTPM) and a Premium SSD OS disk
 // ─────────────────────────────────────────────────────────────
 
 param prefix string
@@ -10,11 +11,10 @@ param location string
 param tags object
 param subnetId string
 param adminUsername string
-@secure()
-param adminPassword string
-param logWorkspaceId string
-@secure()
-param logWorkspaceKey string
+@description('SSH public key for the admin user, e.g. the contents of ~/.ssh/id_ed25519.pub')
+param adminSshPublicKey string
+@description('Resource ID of the Log Analytics workspace that receives VM logs')
+param logWorkspaceResourceId string
 
 @allowed(['Standard_B2s', 'Standard_B4ms', 'Standard_D2s_v5'])
 param vmSize string = 'Standard_B2s'
@@ -52,9 +52,16 @@ resource vm 'Microsoft.Compute/virtualMachines@2023-07-01' = {
     osProfile: {
       computerName: vmName
       adminUsername: adminUsername
-      adminPassword: adminPassword
       linuxConfiguration: {
-        disablePasswordAuthentication: false
+        disablePasswordAuthentication: true
+        ssh: {
+          publicKeys: [
+            {
+              path: '/home/${adminUsername}/.ssh/authorized_keys'
+              keyData: adminSshPublicKey
+            }
+          ]
+        }
         patchSettings: {
           patchMode: 'AutomaticByPlatform'
           assessmentMode: 'AutomaticByPlatform'
@@ -92,22 +99,73 @@ resource vm 'Microsoft.Compute/virtualMachines@2023-07-01' = {
   }
 }
 
-// ── OMS Extension → Log Analytics ───────────────────────────
-resource omsExtension 'Microsoft.Compute/virtualMachines/extensions@2023-07-01' = {
+// ── Azure Monitor Agent → Log Analytics ─────────────────────
+// Replaces the Log Analytics (OMS) agent, which Microsoft retired in August 2024.
+// The agent signs in with the VM's managed identity, so no workspace key is needed.
+resource amaExtension 'Microsoft.Compute/virtualMachines/extensions@2023-07-01' = {
   parent: vm
-  name: 'OmsAgentForLinux'
+  name: 'AzureMonitorLinuxAgent'
   location: location
   properties: {
-    publisher: 'Microsoft.EnterpriseCloud.Monitoring'
-    type: 'OmsAgentForLinux'
-    typeHandlerVersion: '1.19'
+    publisher: 'Microsoft.Azure.Monitor'
+    type: 'AzureMonitorLinuxAgent'
+    typeHandlerVersion: '1.0'
     autoUpgradeMinorVersion: true
-    settings: {
-      workspaceId: logWorkspaceId
+    enableAutomaticUpgrade: true
+  }
+}
+
+// What the agent collects and where it sends it
+resource dataCollectionRule 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
+  name: 'dcr-${vmName}'
+  location: location
+  tags: tags
+  kind: 'Linux'
+  properties: {
+    dataSources: {
+      syslog: [
+        {
+          name: 'syslog'
+          streams: ['Microsoft-Syslog']
+          facilityNames: ['auth', 'authpriv', 'daemon', 'kern', 'syslog']
+          logLevels: ['Warning', 'Error', 'Critical', 'Alert', 'Emergency']
+        }
+      ]
+      performanceCounters: [
+        {
+          name: 'perf'
+          streams: ['Microsoft-Perf']
+          samplingFrequencyInSeconds: 60
+          counterSpecifiers: [
+            'Processor(*)\\% Processor Time'
+            'Memory(*)\\% Used Memory'
+            'Logical Disk(*)\\% Used Space'
+          ]
+        }
+      ]
     }
-    protectedSettings: {
-      workspaceKey: logWorkspaceKey
+    destinations: {
+      logAnalytics: [
+        {
+          name: 'logAnalytics'
+          workspaceResourceId: logWorkspaceResourceId
+        }
+      ]
     }
+    dataFlows: [
+      {
+        streams: ['Microsoft-Syslog', 'Microsoft-Perf']
+        destinations: ['logAnalytics']
+      }
+    ]
+  }
+}
+
+resource dataCollectionRuleAssociation 'Microsoft.Insights/dataCollectionRuleAssociations@2022-06-01' = {
+  name: 'dcra-${vmName}'
+  scope: vm
+  properties: {
+    dataCollectionRuleId: dataCollectionRule.id
   }
 }
 

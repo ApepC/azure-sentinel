@@ -2,22 +2,22 @@
 """
 azure_audit.py — Azure Resource Compliance Auditor
 ====================================================
-AZ-104 Portfolio Project | C Solo
+AZ-104 Portfolio Project | ApepC
 
 Connects to your Azure subscription and audits:
-  - NSG rules for dangerous open ports (22, 3389, 1433 from Internet)
-  - Storage accounts for public blob access & HTTP
-  - Key Vaults for soft-delete and RBAC settings
-  - VMs for missing managed identity and disk encryption
+  - NSG rules for dangerous ports open to the internet (SSH, RDP, SQL and more)
+  - Storage accounts for public blob access, HTTP, TLS version and network ACLs
+  - Key Vaults for soft delete, RBAC authorization and network ACLs
+  - VMs for missing managed identity and Trusted Launch
   - Resource groups for missing required tags
-  - Log Analytics workspace coverage
+
+A version of this auditor that adds AI remediation advice lives in
+https://github.com/ApepC/azure-ai-audit
 
 Output: colored terminal report + optional JSON export
 
 Requirements:
-    pip install azure-identity azure-mgmt-network azure-mgmt-storage \
-                azure-mgmt-keyvault azure-mgmt-compute azure-mgmt-resource \
-                azure-mgmt-monitor rich
+    pip install -r scripts/requirements.txt
 
 Usage:
     # Authenticate first:
@@ -37,13 +37,13 @@ import argparse
 import json
 import sys
 from datetime import datetime, timezone
-from typing import Any
 
 from azure.identity import DefaultAzureCredential
 from azure.mgmt.compute import ComputeManagementClient
 from azure.mgmt.keyvault import KeyVaultManagementClient
 from azure.mgmt.network import NetworkManagementClient
-from azure.mgmt.resource import ResourceManagementClient, SubscriptionClient
+from azure.mgmt.resource.resources import ResourceManagementClient
+from azure.mgmt.resource.subscriptions import SubscriptionClient
 from azure.mgmt.storage import StorageManagementClient
 from rich.console import Console
 from rich.panel import Panel
@@ -226,13 +226,14 @@ def audit_key_vaults(credential, subscription_id: str) -> list[Finding]:
     findings = []
     client = KeyVaultManagementClient(credential, subscription_id)
 
-    for vault in client.vaults.list():
+    # list_by_subscription returns full Vault objects; list() returns generic resources
+    for vault in client.vaults.list_by_subscription():
         name = vault.name or "unknown"
         resource_label = f"Key Vault: {name}"
         props = vault.properties
 
-        # Soft delete
-        if not props.enable_soft_delete:
+        # Soft delete (Azure turns it on by default; it is only off if explicitly False)
+        if props.enable_soft_delete is False:
             findings.append(Finding(
                 resource=resource_label,
                 category="Key Vault",
