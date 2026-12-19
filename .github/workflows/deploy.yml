@@ -44,14 +44,15 @@ jobs:
 
       - name: Install the Bicep CLI
         run: |
-          curl -sSLo bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
-          chmod +x bicep
-          ./bicep --version
+          curl -sSLo "$RUNNER_TEMP/bicep" https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          chmod +x "$RUNNER_TEMP/bicep"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bicep" --version
 
       - name: Build the templates (compiles and lints them)
         run: |
-          ./bicep build bicep/main.bicep --stdout > /dev/null
-          ./bicep build bicep/modules/linux-vm.bicep --stdout > /dev/null
+          bicep build bicep/main.bicep --stdout > /dev/null
+          bicep build bicep/modules/linux-vm.bicep --stdout > /dev/null
 
       - uses: actions/setup-python@v5
         with:
