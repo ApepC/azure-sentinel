@@ -29,9 +29,8 @@ param deployVM bool = false
 @description('Admin username for VM')
 param adminUsername string = 'azureadmin'
 
-@secure()
-@description('Admin password for VM (if deployVM = true)')
-param adminPassword string = ''
+@description('SSH public key for the VM admin user (required if deployVM = true)')
+param adminSshPublicKey string = ''
 
 @description('Tags applied to all resources')
 param tags object = {
@@ -374,9 +373,8 @@ module linuxVM 'modules/linux-vm.bicep' = if (deployVM) {
     tags: tags
     subnetId: '${vnet.id}/subnets/${subnets[3].name}'
     adminUsername: adminUsername
-    adminPassword: adminPassword
-    logWorkspaceId: logWorkspace.id
-    logWorkspaceKey: logWorkspace.listKeys().primarySharedKey
+    adminSshPublicKey: adminSshPublicKey
+    logWorkspaceResourceId: logWorkspace.id
   }
 }
 

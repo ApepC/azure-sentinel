@@ -2,16 +2,17 @@
 
 <div align="center">
 
+[![Bicep CI](https://github.com/ApepC/azure-sentinel/actions/workflows/deploy.yml/badge.svg)](https://github.com/ApepC/azure-sentinel/actions/workflows/deploy.yml)
 ![Azure](https://img.shields.io/badge/Azure-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white)
 ![Bicep](https://img.shields.io/badge/Bicep-IaC-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![AZ-104](https://img.shields.io/badge/AZ--104-Certified-0078D4?style=for-the-badge&logo=microsoft&logoColor=white)
 
-**Production-grade Azure infrastructure deployment and security auditing toolkit.**  
-Built to demonstrate AZ-104 competency across networking, identity, storage, governance, and monitoring.
+**Azure infrastructure as code in Bicep, plus a Python security auditor.**  
+A portfolio project built to practice the AZ-104 domains: networking, identity, storage, governance and monitoring.
 
-[Deploy Now](#-quick-start) · [Architecture](#-architecture) · [Audit Tool](#-security-audit-tool) · [CI/CD Pipeline](#-cicd-pipeline)
+[Quick Start](#-quick-start) · [Architecture](#-architecture) · [Audit Tool](#-security-audit-tool) · [CI/CD Pipeline](#-cicd-pipeline)
 
 </div>
 
@@ -23,9 +24,9 @@ Built to demonstrate AZ-104 competency across networking, identity, storage, gov
 |---|---|
 | **Manage Azure Identities & Governance** | RBAC on Key Vault, Managed Identity on VMs, tag compliance auditing |
 | **Implement & Manage Storage** | Secure Storage Account: HTTPS-only, no public blob, TLS 1.2, VNet service endpoints, GRS for prod |
-| **Deploy & Manage Azure Compute** | Ubuntu 22.04 LTS VM with Trusted Launch, auto-shutdown, OMS agent, system-managed identity |
+| **Deploy & Manage Azure Compute** | Ubuntu 22.04 LTS VM with Trusted Launch, SSH-key sign-in, auto-shutdown, Azure Monitor Agent, system-assigned managed identity |
 | **Configure & Manage Virtual Networking** | Hub VNet, 5 subnets (frontend/backend/data/mgmt/bastion), tiered NSGs, VNet peering-ready |
-| **Monitor & Maintain Azure Resources** | Log Analytics Workspace, diagnostic settings on all resources, GitHub Actions audit pipeline |
+| **Monitor & Maintain Azure Resources** | Log Analytics workspace, diagnostic settings on storage and Key Vault, VM logs through Azure Monitor Agent, post-deploy audit job |
 
 ---
 
@@ -69,10 +70,10 @@ Built to demonstrate AZ-104 competency across networking, identity, storage, gov
 
 ### Design Decisions
 
-- **Tiered NSG model** — each subnet has its own NSG with least-privilege rules. Frontend accepts internet traffic; backend only from frontend CIDR; data only from backend CIDR. No lateral movement possible by default.
+- **Tiered NSG model** — each subnet has its own NSG with least-privilege rules. Frontend accepts internet traffic; backend only from frontend CIDR; data only from backend CIDR. This limits lateral movement between tiers.
 - **Service Endpoints** — Storage and Key Vault traffic stays on the Microsoft backbone, never traversing the public internet.
 - **Environment-aware SKUs** — Storage uses `Standard_GRS` in prod, `Standard_LRS` in dev. Key Vault purge protection only enabled in prod (allows teardown in dev without 90-day wait).
-- **Zero public IPs on VMs** — Management access via Bastion subnet only. No SSH port exposed.
+- **No public IP on the VM** — sign-in uses SSH keys only, and a subnet is reserved for Azure Bastion (not deployed by default, to save cost).
 - **RBAC over Access Policies** — Key Vault uses `enableRbacAuthorization=true` for fine-grained role assignments rather than legacy vault access policies.
 
 ---
@@ -92,7 +93,7 @@ az login
 az account set --subscription "<YOUR_SUBSCRIPTION_ID>"
 ```
 
-### Deploy in 3 Commands
+### Deploy
 
 ```bash
 # 1. Clone
@@ -129,7 +130,7 @@ az deployment group create \
   --parameters @bicep/parameters.dev.json \
   --parameters allowedAdminCidr="$(curl -s ifconfig.me)/32" \
   --parameters deployVM=true \
-  --parameters adminPassword="$(openssl rand -base64 20)!"
+  --parameters adminSshPublicKey="$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
 ### Tear Down (avoid charges)
@@ -142,7 +143,7 @@ az group delete --name rg-sentinel-dev --yes --no-wait
 
 ## 🔍 Security Audit Tool
 
-`scripts/azure_audit.py` connects to your Azure subscription and audits your infrastructure for misconfigurations across NSGs, Storage, Key Vaults, VMs, and tag governance.
+`scripts/azure_audit.py` connects to your Azure subscription and audits your infrastructure for misconfigurations across NSGs, Storage, Key Vaults, VMs, and tag governance. A version that adds AI remediation advice lives in [azure-ai-audit](https://github.com/ApepC/azure-ai-audit).
 
 ### Install & Run
 
@@ -173,13 +174,14 @@ python azure_audit.py --skip-vms --skip-tags
 | **Virtual Machines** | No managed identity, Trusted Launch not configured |
 | **Governance** | Missing required tags (`environment`, `project`, `owner`, `managedBy`) |
 
-### Sample Output
+### Example Output
+
+This example is illustrative, not from a real subscription.
 
 ```
 ╭─────────────────────────────────────────────────╮
 │  Azure Infrastructure Sentinel                  │
 │  Subscription: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxx │
-│  Scan time: 2025-03-09 18:42 UTC                │
 ╰─────────────────────────────────────────────────╯
 
 ┌──────────┬───────┬────────┐
@@ -202,34 +204,21 @@ python azure_audit.py --skip-vms --skip-tags
 
 ## ⚙️ CI/CD Pipeline
 
-The GitHub Actions workflow (`deploy.yml`) runs four jobs:
+The GitHub Actions workflow (`deploy.yml`) has two parts:
 
-```
-Push to main / PR
-       │
-       ▼
- ┌─────────────┐
- │  Validate   │  Bicep lint + what-if dry run
- └──────┬──────┘
-        │ (main branch only)
-        ▼
- ┌─────────────┐
- │   Deploy    │  az deployment group create
- └──────┬──────┘
-        │
-        ▼
- ┌─────────────┐
- │    Audit    │  python azure_audit.py → artifact
- └─────────────┘
-```
+- **On every push and pull request:** builds the Bicep templates (which compiles and lints
+  them) and checks the audit script for errors. This needs no Azure account.
+- **Started by hand from the Actions tab:** choose `what-if` to preview changes, `deploy` to
+  deploy the dev environment and then run the security audit, or `destroy` to delete it.
 
-### GitHub Secrets Required
+### GitHub Secrets Required (manual jobs only)
 
 | Secret | Description |
 |---|---|
 | `AZURE_CREDENTIALS` | Service principal JSON from `az ad sp create-for-rbac` |
 | `AZURE_SUBSCRIPTION_ID` | Your subscription ID |
 | `ADMIN_CIDR` | Your IP in CIDR notation (e.g. `203.0.113.5/32`) |
+| `VM_SSH_PUBLIC_KEY` | Your SSH public key, if you deploy the VM |
 
 ### Set Up Service Principal
 
@@ -252,11 +241,11 @@ az ad sp create-for-rbac \
 azure-sentinel/
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml          # CI/CD: validate → deploy → audit
+│       └── deploy.yml          # CI: build Bicep; manual: what-if, deploy → audit, destroy
 ├── bicep/
 │   ├── main.bicep              # Root template: VNet, NSGs, Storage, Key Vault, Log Analytics
 │   ├── modules/
-│   │   └── linux-vm.bicep      # Modular VM: Ubuntu 22.04, Trusted Launch, OMS agent
+│   │   └── linux-vm.bicep      # Modular VM: Ubuntu 22.04, Trusted Launch, Azure Monitor Agent
 │   └── parameters.dev.json     # Dev environment parameters
 ├── scripts/
 │   ├── azure_audit.py          # Security compliance auditor (Python + Azure SDK)
@@ -277,7 +266,7 @@ azure-sentinel/
 
 **Networking**
 - Hub-spoke-ready VNet with properly segmented subnets
-- Tiered NSG rules implementing zero-trust between tiers
+- Tiered NSG rules that only allow traffic from the tier in front
 - Service Endpoints to keep PaaS traffic off the public internet
 - Bastion subnet pre-provisioned for jump-host access
 
@@ -289,9 +278,9 @@ azure-sentinel/
 
 **Monitoring & Governance**
 - Centralized Log Analytics Workspace
-- Diagnostic settings routing all resource logs and metrics to workspace
+- Diagnostic settings sending storage metrics and Key Vault logs to the workspace, and VM syslog and performance data through Azure Monitor Agent
 - Tag compliance enforcement across resource groups
-- Automated security scanning integrated into CI/CD
+- A security audit job that runs after each deployment
 
 ---
 
@@ -317,7 +306,7 @@ MIT — use freely, attribution appreciated.
 
 <div align="center">
 
-Built by **C Solo** | AZ-104 Certified Azure Administrator  
+Built by **ApepC** | AZ-104 Certified Azure Administrator  
 [GitHub](https://github.com/ApepC)
 
 </div>
